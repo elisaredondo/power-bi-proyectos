@@ -1,26 +1,67 @@
-# Centro de Mascotas — Dashboard en Power BI
+# Centro de Mascotas — Dashboard en Power BI *(en desarrollo)*
 
-Análisis comercial y operativo de una cadena de centros de mascotas conectado a la base de datos PostgreSQL (`centro_mascotas_v2`).
+Dashboard interactivo de ventas, estacionalidad, rentabilidad y logística para una cadena de centros de mascotas (tienda física, online, peluquería y veterinario). Conectado a la base de datos PostgreSQL 18 (`centro_mascotas_v2`, 16 tablas <https://github.com/elisaredondo/sql-postgresql-proyectos/tree/main/proyectos-propios/centro-mascotas/v2>) documentada en el repositorio `sql-proyectos`, cuyas consultas en `03_queries.sql` sirven como fuente de validación cruzada frente a las medidas DAX.
 
-*(Opcional: añadir enlace al repositorio SQL del proyecto)*
+<!-- Descomentar cuando esté terminada la Página 1:
+![Página 1 — Ventas, estacionalidad y canal](img/pagina_1_ventas.png)
+-->
+
+## Estructura de la carpeta
+
+| Archivo | Contenido principal |
+| :--- | :--- |
+| `centro-mascotas.pbix` | Archivo principal de Power BI Desktop (conexión **Import**, ETL, modelo y visualizaciones) |
+| `dax/calendario_y_medidas.dax` | Código DAX de la tabla `Calendario` y *(en curso)* medidas de negocio y validación |
+| `img/modelo_datos.png` | Captura de la Vista de modelo con las 17 tablas y sus relaciones |
+| `README.md` | Documentación de conexión, limpieza, modelado y seguimiento de páginas |
 
 ## 1. Conexión y ETL (Power Query)
 
-- **Origen:** PostgreSQL (`localhost:5432`), modo **Import** (16 tablas).
-- **Limpieza estructural:** eliminación del prefijo `public ` en nombres de tabla y de las columnas de navegación automática (`public.*`) para conservar únicamente las claves foráneas y atributos reales.
-- **Tipado de datos:**
-  - Importes monetarios (`precio_unitario`, `coste_unitario`, `coste_envio`, `precio`, `coste`, `precio_base`) convertidos a **Número decimal fijo** para garantizar precisión exacta en cálculos de ingresos y margen.
-  - `clientes[telefono]` mantenido como **Texto**.
-  - Columnas de fecha/hora: en `citas` se extrajeron `Fecha` y `Hora` (entero, para agrupar franjas); en `tickets` se extrajo una columna de solo fecha (`Fecha.1`, renombrable a `fecha_dia`) para relacionarla con el calendario.
+* **Origen:** PostgreSQL 18 (`localhost:5432`), modo **Import** (16 tablas).
+* **Limpieza estructural:** eliminación del prefijo `public ` en los nombres de tabla y de las columnas de navegación automática (`public.*`), conservando únicamente claves primarias/foráneas y atributos reales.
+* **Tipado de datos:**
+  * Columnas monetarias (`detalle_ticket[precio_unitario]`, `detalle_ticket[coste_unitario]`, `envios[coste_envio]`, `productos[precio]`, `productos[coste]`, `tipo_servicio[precio_base]` y tarifas/servicios equivalentes) pasadas a **Número decimal fijo** para evitar imprecisiones de coma flotante en cálculos de ingresos y márgenes.
+  * `clientes[telefono]` conservado como **Texto**.
+  * **Fechas y horas:** en `citas` se extrajeron columnas de solo fecha (`Fecha`) y franja horaria entera (`Hora`); en `tickets` se conservó `fecha_hora` y se añadió una columna de solo fecha (`Fecha.1`) para enlazar con la tabla `Calendario`.
 
 ## 2. Modelado de datos
 
-![Modelo de datos en Power BI](img/modelo_datos.png)
+![Modelo de datos — Centro de Mascotas](img/modelo_datos.png)
 
-- **Relación `envios` → `tickets`:** cardinalidad `*:1` ajustada a dirección de filtro cruzado **Única** (por defecto venía como *Ambas*) para asegurar una propagación limpia de filtros desde `tickets` hacia `envios`.
-- **Relaciones inactivas:** se mantienen inactivas las 5 rutas secundarias detectadas (`ciudades`–`tarifas_envio`, `centros`–`tickets`, `clientes`–`mascotas`, `razas`–`especies`, `especies`–`productos`) para evitar ambigüedad en el modelo.
-- **Tabla `Calendario` (DAX):** generada a partir del rango de años completos de `tickets`, con columnas `Año`, `MesNum`, `Mes` (ordenado por `MesNum`), `MesAño` y `Trimestre`, y marcada como tabla de fechas. El código completo está en [`dax/calendario_y_medidas.dax`](dax/calendario_y_medidas.dax).
+* **Dirección de filtro cruzado:** la relación `envios[ticket_id]` → `tickets[id]` (`*:1`) se ajustó de *Ambas* a **Única** para que los filtros fluyan de forma limpia desde `tickets` hacia `envios`.
+* **Relaciones inactivas:** se mantienen desactivadas las 5 rutas secundarias detectadas automáticamente (`ciudades`–`tarifas_envio`, `centros`–`tickets`, `clientes`–`mascotas`, `razas`–`especies`, `especies`–`productos`) para evitar ambigüedad en el modelo.
+* **Tabla `Calendario` (DAX):** generada cubriendo años completos a partir de `tickets[Fecha.1]`, marcada como tabla de fechas sobre `Date`, con `Mes` ordenado por `MesNum` y resumen desactivado en `Año` y `MesNum`.
 
-## 3. Dashboards y validación con SQL *(en progreso)*
+```dax
+Calendario =
+VAR FechaMin = DATE(YEAR(MIN(tickets[Fecha.1])), 1, 1)
+VAR FechaMax = DATE(YEAR(MAX(tickets[Fecha.1])), 12, 31)
+RETURN
+ADDCOLUMNS(
+    CALENDAR(FechaMin, FechaMax),
+    "Año", YEAR([Date]),
+    "MesNum", MONTH([Date]),
+    "Mes", FORMAT([Date], "mmm"),
+    "MesAño", FORMAT([Date], "yyyy-mm"),
+    "Trimestre", "T" & QUARTER([Date])
+)
+```
 
-- **Página 1 — Ventas, estacionalidad y canal:** réplica y validación frente a las consultas `2.1`, `2.2` y `2.3` de `03_queries.sql`.
+> Relación activa: `Calendario[Date]` (`1`) → `tickets[Fecha.1]` (`*`).
+
+## 3. Páginas y validación con SQL *(en curso)*
+
+* **Página 1 — Ventas, estacionalidad y canal:** réplica y contraste en DAX frente a las consultas `2.1` (ingresos netos, tickets y % online), `2.2` (estacionalidad por `tipo_producto` y mes) y `2.3` (mix Producto vs. Servicio por año y canal).
+* **Próximas páginas:** rentabilidad neta / margen por categoría y logística de envíos (tiempos de entrega y costes por ruta).
+
+## Stack tecnológico
+
+* **BI y visualización:** Power BI Desktop, Power Query (M), DAX
+* **Fuente de datos:** PostgreSQL 18 (`sql-proyectos/proyectos-propios/centro-mascotas`)
+* **Control de versiones:** Git, GitHub
+
+## Contexto
+
+Proyecto propio de extremo a extremo conectado al esquema V2 diseñado en PostgreSQL (`centro-mascotas`), orientado a trasladar el análisis SQL a un modelo semántico y un dashboard interactivo con validación numérica entre ambas capas.
+
+*Se ha utilizado IA como apoyo de revisión (redacción, formato Markdown y depuración de expresiones Power Query/DAX).*
