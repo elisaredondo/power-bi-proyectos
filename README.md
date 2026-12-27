@@ -1,43 +1,26 @@
-# Proyectos de Business Intelligence y Análisis de Datos (Power BI)
+# Centro de Mascotas — Dashboard en Power BI
 
-Repositorio de proyectos prácticos desarrollados en Power BI Desktop y Power BI Service, abarcando conexión a bases de datos relacionales, procesos ETL con Power Query, modelado dimensional, cálculos con DAX, diseño de dashboards interactivos.
+Análisis comercial y operativo de una cadena de centros de mascotas conectado a la base de datos PostgreSQL (`centro_mascotas_v2`).
 
-## Proyectos y hoja de ruta
+*(Opcional: añadir enlace al repositorio SQL del proyecto)*
 
-### Centro de Mascotas — Análisis comercial, márgenes y logística *(en desarrollo)*
-Dashboard interactivo conectado directamente a la base de datos relacional **PostgreSQL 18** (`v2/`, 16 tablas) del repositorio de SQL ([`centro-mascotas`](<https://github.com/elisaredondo/sql-postgresql-proyectos>)).
+## 1. Conexión y ETL (Power Query)
 
-- **Fuente y modelado:** conexión directa (`Import`) a PostgreSQL, preparación de tipos en Power Query y construcción de un modelo en estrella (tabla `Calendario`, hechos de ventas y envíos separados para evitar duplicar `coste_envio`, y dimensiones de productos, centros, clientes y ciudades).
-- **KPIs y páginas previstas:**
-  1. *Ventas y estacionalidad:* evolución mensual de ingresos, ticket medio, peso del canal `online` y picos por categoría de producto.
-  2. *Canal físico vs. online:* comparativa entre productos y servicios (citas) y evolución anual.
-  3. *Rentabilidad real:* margen bruto vs. margen neto tras descontar costes históricos de producto y `coste_envio` asumido por la tienda (incluyendo pérdidas de pedidos fallidos).
-  4. *Operativa logística:* estado de envíos, rutas origen-destino y tasa de entregas fallidas por ciudad.
-- **Validación cruzada:** cada KPI principal en DAX se contrasta con los resultados obtenidos en `v2/03_queries.sql` del repositorio de SQL.
+- **Origen:** PostgreSQL (`localhost:5432`), modo **Import** (16 tablas).
+- **Limpieza estructural:** eliminación del prefijo `public ` en nombres de tabla y de las columnas de navegación automática (`public.*`) para conservar únicamente las claves foráneas y atributos reales.
+- **Tipado de datos:**
+  - Importes monetarios (`precio_unitario`, `coste_unitario`, `coste_envio`, `precio`, `coste`, `precio_base`) convertidos a **Número decimal fijo** para garantizar precisión exacta en cálculos de ingresos y margen.
+  - `clientes[telefono]` mantenido como **Texto**.
+  - Columnas de fecha/hora: en `citas` se extrajeron `Fecha` y `Hora` (entero, para agrupar franjas); en `tickets` se extrajo una columna de solo fecha (`Fecha.1`, renombrable a `fecha_dia`) para relacionarla con el calendario.
 
-## Estructura del repositorio
+## 2. Modelado de datos
 
-```text
-power-bi-proyectos/
-├── .gitignore
-├── README.md
-└── centro-mascotas/           ← (próximamente)
-    ├── README.md              ← decisiones de modelado, DAX 
-    ├── centro_mascotas.pbix   ← archivo de Power BI Desktop
-    └── capturas/              ← imágenes de las páginas del dashboard
-```
+![Modelo de datos en Power BI](img/modelo_datos.png)
 
-## Stack tecnológico
+- **Relación `envios` → `tickets`:** cardinalidad `*:1` ajustada a dirección de filtro cruzado **Única** (por defecto venía como *Ambas*) para asegurar una propagación limpia de filtros desde `tickets` hacia `envios`.
+- **Relaciones inactivas:** se mantienen inactivas las 5 rutas secundarias detectadas (`ciudades`–`tarifas_envio`, `centros`–`tickets`, `clientes`–`mascotas`, `razas`–`especies`, `especies`–`productos`) para evitar ambigüedad en el modelo.
+- **Tabla `Calendario` (DAX):** generada a partir del rango de años completos de `tickets`, con columnas `Año`, `MesNum`, `Mes` (ordenado por `MesNum`), `MesAño` y `Trimestre`, y marcada como tabla de fechas. El código completo está en [`dax/calendario_y_medidas.dax`](dax/calendario_y_medidas.dax).
 
-- **Visualización y BI:** Power BI Desktop, Power BI Service
-- **Fuentes de datos:** PostgreSQL 18 (SQL)
-- **ETL y Modelado:** Power Query (lenguaje M), Modelo en Estrella
-- **Lenguajes y Analítica:** DAX, SQL, Python (integración puntual de ML)
-- **Control de versiones:** Git, GitHub
+## 3. Dashboards y validación con SQL *(en progreso)*
 
-## Contexto
-
-- **Proyectos propios:** dashboards *end-to-end* conectados a bases de datos diseñadas en mi portfolio de SQL y PostgreSQL.
-- **Formación:** prácticas desarrolladas a partir del curso *Domina Power BI desde cero: Power Query, DAX, Análisis de datos, Dashboard, Gráficos, Business Intelligence, IA aplicada* (Udemy), documentadas como portfolio técnico.
-
-*Se ha utilizado IA como apoyo de revisión (estructura, documentación Markdown y validación de medidas y diseño del modelo).*
+- **Página 1 — Ventas, estacionalidad y canal:** réplica y validación frente a las consultas `2.1`, `2.2` y `2.3` de `03_queries.sql`.
